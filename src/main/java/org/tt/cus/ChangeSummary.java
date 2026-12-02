@@ -2,11 +2,15 @@ package org.tt.cus;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.openstreetmap.josm.data.APIDataSet;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Way;
 
 /** Counts what was added, modified and deleted, grouped by feature type. */
 public final class ChangeSummary {
@@ -33,6 +37,12 @@ public final class ChangeSummary {
 
     public static ChangeSummary of(APIDataSet ds) {
         ChangeSummary s = new ChangeSummary();
+
+        Set<OsmPrimitive> counted = new HashSet<>();
+        counted.addAll(ds.getPrimitivesToAdd());
+        counted.addAll(ds.getPrimitivesToUpdate());
+        counted.addAll(ds.getPrimitivesToDelete());
+
         for (OsmPrimitive p : ds.getPrimitivesToAdd()) {
             s.count(s.added, p);
         }
@@ -41,6 +51,18 @@ public final class ChangeSummary {
         }
         for (OsmPrimitive p : ds.getPrimitivesToDelete()) {
             s.count(s.deleted, p);
+        }
+
+        // Moving a corner of a building or a road changes only its nodes; the way itself is
+        // not modified. Count the parent way once, as modified (unless it is already counted).
+        for (OsmPrimitive p : ds.getPrimitivesToUpdate()) {
+            if (p instanceof Node && !p.isTagged()) {
+                for (OsmPrimitive parent : p.getReferrers()) {
+                    if (parent instanceof Way && !parent.isDeleted() && counted.add(parent)) {
+                        s.count(s.modified, parent);
+                    }
+                }
+            }
         }
         return s;
     }
@@ -83,7 +105,11 @@ public final class ChangeSummary {
         addPart(parts, "Added", added);
         addPart(parts, "modified", modified);
         addPart(parts, "deleted", deleted);
-        return String.join(", ", parts);
+        String sentence = String.join(", ", parts);
+        if (!sentence.isEmpty()) {
+            sentence = Character.toUpperCase(sentence.charAt(0)) + sentence.substring(1);
+        }
+        return sentence;
     }
 
     private static void addPart(List<String> parts, String verb, Map<Kind, Integer> counts) {
