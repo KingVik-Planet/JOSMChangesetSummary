@@ -11,6 +11,7 @@ import org.openstreetmap.josm.actions.upload.UploadHook;
 import org.openstreetmap.josm.data.APIDataSet;
 import org.openstreetmap.josm.gui.io.UploadDialog;
 import org.openstreetmap.josm.gui.io.UploadDialogModel;
+import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
@@ -25,6 +26,8 @@ import org.openstreetmap.josm.tools.Logging;
  * The mapper can still read, edit or delete the text before uploading.
  */
 public class UploadCommentHook implements UploadHook {
+
+    private static final String PREF_LAST_INSERTED = "changesetsummary.last-inserted";
 
     private static String pendingSummary;
     private static boolean listenersAdded;
@@ -86,11 +89,16 @@ public class UploadCommentHook implements UploadHook {
         try {
             UploadDialogModel model = UploadDialog.getUploadDialog().getModel();
             String existing = model.getValue(UploadDialogModel.COMMENT);
-            String comment = CommentBuilder.build(existing == null ? "" : existing, summary);
-            Logging.info("ChangesetSummary: existing = '" + existing + "', new = '" + comment + "'");
-            if (!comment.equals(existing)) {
-                model.put(UploadDialogModel.COMMENT, comment);
+            // The summary we wrote for the previous upload (saved in JOSM preferences,
+            // so it is also known after JOSM was restarted).
+            String previous = Config.getPref().get(PREF_LAST_INSERTED, "");
+            CommentBuilder.Result built =
+                    CommentBuilder.build(existing == null ? "" : existing, summary, previous);
+            Logging.info("ChangesetSummary: existing = '" + existing + "', new = '" + built.comment() + "'");
+            if (!built.comment().equals(existing)) {
+                model.put(UploadDialogModel.COMMENT, built.comment());
             }
+            Config.getPref().put(PREF_LAST_INSERTED, built.inserted());
         } catch (RuntimeException | LinkageError e) {
             Logging.warn("ChangesetSummary: " + e);
         }
